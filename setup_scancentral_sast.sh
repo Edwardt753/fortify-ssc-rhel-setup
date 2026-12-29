@@ -4,7 +4,10 @@
 # Automated deployment of OpenText Fortify ScanCentral SAST Controller
 # on RHEL 9 (or compatible).
 #
-# Supports three deployment modes + interactive heap memory + HTTPS
+# Supports three deployment modes.
+# Heap memory is only prompted when installing a new Tomcat
+# (modes 1 and 3). Mode 2 reuses the settings from the SSC script.
+#
 # Usage: sudo bash setup_scancentral_sast.sh
 #
 
@@ -85,20 +88,24 @@ if [[ "${ENABLE_HTTPS_ANSWER,,}" =~ ^y ]]; then
   read -rp "Path to CA/intermediate chain (optional): " SSL_CA_FILE
 fi
 
-echo ""
-echo "========================================"
-echo "  Tomcat Heap Memory"
-echo "========================================"
-read -rp "Initial heap size (Xms) [512m]: " JAVA_XMS
-JAVA_XMS=${JAVA_XMS:-512m}
-read -rp "Maximum heap size (Xmx) [2048m]: " JAVA_XMX
-JAVA_XMX=${JAVA_XMX:-2048m}
+# Heap settings only when installing a new Tomcat.
+# Mode 2 reuses the heap already configured by the SSC script.
+if [[ "$MODE" != "same-instance" ]]; then
+  echo ""
+  echo "========================================"
+  echo "  Tomcat Heap Memory"
+  echo "========================================"
+  read -rp "Initial heap size (Xms) [512m]: " JAVA_XMS
+  JAVA_XMS=${JAVA_XMS:-512m}
+  read -rp "Maximum heap size (Xmx) [2048m]: " JAVA_XMX
+  JAVA_XMX=${JAVA_XMX:-2048m}
+else
+  JAVA_XMS="512m"
+  JAVA_XMX="2048m"
+  log "Using existing Tomcat instance. Heap settings will not be changed (already set by SSC script)."
+fi
 
 log "Running pre-flight checks..."
-
-if ! curl -s --connect-timeout 8 -o /dev/null https://archive.apache.org; then
-  warn "Cannot reach Apache archive. Tomcat download may fail."
-fi
 
 TOMCAT_DIR=""
 TOMCAT_USER="tomcat"
@@ -226,7 +233,12 @@ sleep 5
 echo
 echo "========================================"
 echo -e "${GREEN}ScanCentral setup complete!${NC}"
-echo "Mode: $MODE | Heap: -Xms${JAVA_XMS} -Xmx${JAVA_XMX}"
+echo "Mode: $MODE"
+if [[ "$MODE" != "same-instance" ]]; then
+  echo "Heap: -Xms${JAVA_XMS} -Xmx${JAVA_XMX}"
+else
+  echo "Heap: (unchanged, using SSC settings)"
+fi
 echo "URL: http://$(hostname -I | awk '{print $1}'):8080${CONTEXT_PATH}"
 [[ "$ENABLE_HTTPS" == "true" ]] && echo "HTTPS: https://$(hostname -I | awk '{print $1}'):${HTTPS_PORT}${CONTEXT_PATH}"
 echo "Service enabled for automatic startup."
